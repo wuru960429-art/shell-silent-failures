@@ -1,6 +1,6 @@
 # They exit 0. The result is still wrong.
 
-17 ways a shell command lies to you — each one reproduces in seconds, each one has a check you can paste.
+19 ways a shell command lies to you — each one reproduces in seconds, each one has a check you can paste.
 
 This is a list of commands that **report success while doing the wrong thing**. Not theory: every entry below was hit in real work, and every "Check" line was run.
 
@@ -228,7 +228,39 @@ node -e '...lstat...'  # isSymbolicLink=true  size=13
 node -e 'const fs=require("fs");const s=fs.lstatSync(process.argv[1]);console.log(s.isSymbolicLink(), s.size)' "$p"
 ```
 
-## The rule behind all seventeen
+### 18. `sed -i.bak` edits the file and silently drops the backup
+
+```bash
+printf 'old\n' > a.txt
+sed -i.bak 's/old/new/' a.txt; echo "rc=$?"   # rc=0
+cat a.txt                                      # new  — edited
+ls a.txt.bak                                   # No such file
+```
+
+On an iOS sandbox the `-i` suffix is accepted and discarded: the file is edited in place, `sed` exits 0, and no backup is written. A script that relies on `-i.bak` to keep "the before version" has zero backups, and only finds out at rollback time.
+
+**Check:** after editing, `[ -e file.bak ]` before you trust it — or copy the file yourself, explicitly.
+
+### 19. `/dev/zero` is an empty regular file
+
+```bash
+ls -l /dev/zero                       # -rw-r--r-- 0   (not `c`)
+head -c 10 /dev/zero > z.bin; echo $? # 0
+wc -c < z.bin                         # 0
+```
+
+On an iOS sandbox, `/dev/zero` is a 0-byte regular file rather than a character device, and `/dev/urandom` does not exist at all. `head -c N /dev/zero` succeeds and writes nothing. The same path through Node's `readSync` returns 10 zero bytes, so two runtimes looking at one file disagree.
+
+Filling test data from `/dev/zero` is the standard idiom; here it silently produces an empty file.
+
+**Check:** verify the byte count after generating test data:
+
+```bash
+head -c 10 /dev/zero > z.bin
+[ "$(wc -c < z.bin)" -eq 10 ] || echo "got an empty file, not 10 zero bytes"
+```
+
+## The rule behind all nineteen
 
 > **Assert on the artifact, not on the exit code.**
 
