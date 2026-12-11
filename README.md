@@ -1,6 +1,6 @@
 # They exit 0. The result is still wrong.
 
-10 ways a shell command lies to you — each one reproduces in seconds, each one has a check you can paste.
+12 ways a shell command lies to you — each one reproduces in seconds, each one has a check you can paste.
 
 This is a list of commands that **report success while doing the wrong thing**. Not theory: every entry below was hit in real work, and every "Check" line was run.
 
@@ -95,7 +95,53 @@ Most archive formats store files, not empty directories; a "successful" backup s
 
 **Check:** after packing, list the archive and compare entry counts to the source tree.
 
-## The rule behind all ten
+### 11. `ls -la` gives `.` and `..` a fake mtime and size
+
+```bash
+T=$(mktemp -d); touch "$T/file.txt"
+ls -la "$T"      # the . and .. lines: Jan  1 00:00, size 0
+ls -ld "$T"      # same directory: real mtime, real size
+```
+
+On an iOS sandbox (Apple-shipped `ls`), the `.` and `..` entries `ls` constructs while listing a directory show a constant `Jan 1 00:00` and size `0`. `ls` exits 0 and looks fine. `stat` on the same directory returns the real values. Named subdirectories in the same listing are shown correctly — the bug is specific to the dot entries.
+
+This matters because `.` is how people answer "did this directory change, and is it empty?". The line always says *untouched and empty*, which reads as an answer rather than an error.
+
+**Check:** never read a directory's own mtime or size from the `.`/`..` lines. Use `ls -ld <dir>` or a runtime stat:
+
+```bash
+node -e 'const s=require("fs").statSync("/path");console.log(s.mtime.toISOString(), s.size)'
+```
+
+### 12. `stat -c` echoes unsupported specifiers and exits 0
+
+```bash
+stat -c "%Y" file; echo "rc=$?"   # %Y
+                                  # rc=0
+```
+
+On an iOS sandbox (Apple-shipped `stat`), several common format specifiers are not implemented. Instead of erroring, `stat -c` prints the specifier itself and exits 0.
+
+| Specifier | Expected (GNU) | Got |
+|---|---|---|
+| `%Y` | mtime as epoch seconds | the literal text `%Y` |
+| `%f` | hex mode, e.g. `81a4` | the literal text `%f` |
+| `%a` | `644` | `100644` (includes file-type bits) |
+
+Of the common ones, `%a %s %n %U %G %F` work; `%f %Y %y %i %h %X %Z` are echoed verbatim.
+
+`mtime=$(stat -c %Y file)` is the standard shell way to read a timestamp. Here it yields the non-empty string `%Y`, so every downstream "is it set?" check passes. `Number("%Y")` is `NaN`, so any age comparison silently becomes "unknown". And `%a` returning `100644` breaks `[ "$(stat -c %a f)" = "644" ]`.
+
+**Check:** probe a specifier before trusting it, and treat a `%` in the output as "unsupported":
+
+```bash
+probe=$(stat -c "%Y" / 2>/dev/null)
+case "$probe" in *%*) echo "stat -c %Y unsupported here" >&2 ;; esac
+```
+
+For `%a`, mask it: `$(( 0$(stat -c %a f) & 0777 ))` → `644`.
+
+## The rule behind all twelve
 
 > **Assert on the artifact, not on the exit code.**
 
