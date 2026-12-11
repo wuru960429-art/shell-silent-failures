@@ -2,7 +2,7 @@
 
 10 ways a shell command lies to you — each one reproduces in seconds, each one has a check you can paste.
 
-This is a list of commands that **report success while doing the wrong thing**. Not theory: every entry below was hit in real work, and every "verify" line was run.
+This is a list of commands that **report success while doing the wrong thing**. Not theory: every entry below was hit in real work, and every "Check" line was run.
 
 ## The list
 
