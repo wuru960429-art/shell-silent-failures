@@ -1,6 +1,6 @@
 # They exit 0. The result is still wrong.
 
-14 ways a shell command lies to you — each one reproduces in seconds, each one has a check you can paste.
+17 ways a shell command lies to you — each one reproduces in seconds, each one has a check you can paste.
 
 This is a list of commands that **report success while doing the wrong thing**. Not theory: every entry below was hit in real work, and every "Check" line was run.
 
@@ -171,7 +171,64 @@ cp -p src dst; echo "rc=$?"     # rc=0
 
 **Check:** after `cp -p`, compare mtime on both sides, not just mode. Or restore it explicitly: `touch -d "$(date -r src)" dst` — and verify, because `date -r` is not universal either.
 
-## The rule behind all fourteen
+### 15. `date +%N` always returns zeros
+
+```bash
+date +%N          # 000000000
+date +%s%3N       # 1797007068%3N   — %3N echoed literally
+```
+
+On an iOS sandbox there is no sub-second precision: `%N` is always nine zeros, and a width modifier like `%3N` is not understood, so it comes back verbatim. `date +%s%N` called twice inside the same second returns the identical string, so timestamps built from it collide.
+
+**Check:** test the digit count before trusting it. For unique ids, use `%s` plus random data, or a runtime clock that actually has sub-second resolution.
+
+### 16. `ln -s` with an absolute target stores a string `readlink` cannot resolve
+
+```bash
+cd /tmp/lnkA; ln -s /tmp/lnkA/t.txt absA; echo "rc=$?"   # rc=0
+readlink absA       # ../tmp/lnkA/t.txt
+readlink -f absA    # /tmp/tmp/lnkA/t.txt  — does not exist
+```
+
+`ln` rewrites the absolute target silently: it drops the leading `/`, prepends `../`, and `readlink -f` adds an extra `tmp/` level. The resulting string is not a usable path.
+
+Worse, whether the link itself works depends on the session. Two sessions on the same machine, same command:
+
+| Check | Session A | Session B |
+|---|---|---|
+| `test -e link` | NO | YES |
+| `cat link` rc | 1 | 0 |
+| `node readFileSync(link)` | ENOENT | `"hi\n"` |
+
+In one session the link is fully usable and only the `readlink` string is junk; in the other even `node` cannot open it. `readlink` alone cannot tell you which world you are in, and `ln` returned 0 either way.
+
+**Check:** never feed `readlink` output to `ls`/`cat`/`cd`. Prove the link works by opening it in the runtime that will actually read it:
+
+```bash
+node -e 'require("fs").readFileSync(process.argv[1]);console.log("ok")' "$link" \
+  || echo "link is not readable from here"
+```
+
+### 17. `ls` shows symlinks as regular files or directories
+
+```bash
+ln -s sub/inner.txt rlink
+ls -l rlink        # -rw-r--r--   3 bytes
+node -e '...lstat...'  # isSymbolicLink=true  size=13
+```
+
+`ls -l` renders the type letter as `-` and uses the size of the file the link points at. A directory link is shown as `d`. And a link with an absolute target can make `ls -l` deny the entry entirely — `ls: No such file or directory`, rc=2 — while `lstat` proves it exists.
+
+`test -L` and a runtime `lstat` agreed with each other on every case; only `ls` disagreed.
+
+**Check:** do not derive type, size, or existence from `ls -l` here:
+
+```bash
+[ -L "$p" ] && echo link
+node -e 'const fs=require("fs");const s=fs.lstatSync(process.argv[1]);console.log(s.isSymbolicLink(), s.size)' "$p"
+```
+
+## The rule behind all seventeen
 
 > **Assert on the artifact, not on the exit code.**
 
