@@ -1,6 +1,6 @@
 # They exit 0. The result is still wrong.
 
-12 ways a shell command lies to you — each one reproduces in seconds, each one has a check you can paste.
+14 ways a shell command lies to you — each one reproduces in seconds, each one has a check you can paste.
 
 This is a list of commands that **report success while doing the wrong thing**. Not theory: every entry below was hit in real work, and every "Check" line was run.
 
@@ -141,7 +141,37 @@ case "$probe" in *%*) echo "stat -c %Y unsupported here" >&2 ;; esac
 
 For `%a`, mask it: `$(( 0$(stat -c %a f) & 0777 ))` → `644`.
 
-## The rule behind all twelve
+### 13. `touch -t` exits 0 and changes nothing
+
+```bash
+touch f; touch -t 202001011200 f; echo "rc=$?"   # rc=0
+node -e 'console.log(require("fs").statSync("f").mtime.toISOString())'
+# 2026-12-11T16:35:26.456Z — not 2020
+```
+
+On an iOS sandbox (Apple-shipped `touch`), the `-t` form is accepted and silently ignored. The same machine honours `-d`:
+
+```bash
+touch -d "2020-01-01 12:00" f    # sets 2020-01-01T05:00:00Z (+07 local)
+```
+
+So "you cannot set mtime here" is the wrong conclusion — specifically `-t` is dropped. Any test fixture that pins dates with `touch -t` is running against the wall clock.
+
+**Check:** read mtime back after setting it, and prefer `-d`. If the value did not move, the call did nothing.
+
+### 14. `cp -p` preserves mode but drops mtime
+
+```bash
+touch src; chmod 600 src; touch -d "2020-01-01 12:00" src
+cp -p src dst; echo "rc=$?"     # rc=0
+# dst mode: 600 (preserved)   dst mtime: now (lost)
+```
+
+`mv` in the same directory preserves both, so this is not the filesystem: `cp -p` does half the job. This is the most deceptive one — the permissions look right, so people stop checking the timestamp.
+
+**Check:** after `cp -p`, compare mtime on both sides, not just mode. Or restore it explicitly: `touch -d "$(date -r src)" dst` — and verify, because `date -r` is not universal either.
+
+## The rule behind all fourteen
 
 > **Assert on the artifact, not on the exit code.**
 
