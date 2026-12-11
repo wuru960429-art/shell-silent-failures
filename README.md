@@ -266,6 +266,15 @@ head -c 10 /dev/zero > z.bin
 
 A command that exits 0 has told you it ran. It has not told you it did the job. Read the output, stat the file, hash the result — then declare success.
 
+## Run the check
+
+```bash
+curl -sO https://raw.githubusercontent.com/wuru960429-art/shell-silent-failures/main/check.mjs
+node check.mjs
+```
+
+It probes the machine for the environment-specific traps above, prints `[TRAP]` / `[ OK ]` / `[SKIP]` per entry, and exits 1 if any trap is present. Everything happens in a temp dir that is removed at the end.
+
 ## Contributions welcome
 
 If you have a command that exits 0 while producing the wrong result, open an issue with a reproducible snippet. One entry per issue, please.
